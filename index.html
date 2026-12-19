@@ -1,0 +1,376 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Botコマンド作成ツール</title>
+<meta name="claude:search" content="Discordの運営botに指示を出すためのコマンドを、フォームに入力するだけで作れるページ。タスク（提出物）かリマインドを選び、宛先と日時と内容を入れると、/task create や /remind add の項目をコピーできる。歌枠リレーの運営向け。コマンド作成、コピペ、フォーム。">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap">
+<style>
+  /* Layout: 1カラムの作業フォーム（①種類 → ②宛先 → ③内容 → 出力）。出力は入力のすぐ下に出す */
+  :root {
+    --bg: #f3f4f8;
+    --surface: #ffffff;
+    --fg: #1d2030;
+    --muted: #5d6378;
+    --line: #dcdfea;
+    --accent: #4b52d6;
+    --accent-fg: #ffffff;
+    --accent-soft: #e8e9fb;
+    --ok: #1c7c4d;
+    --ok-soft: #e0f3e8;
+    --warn: #a4531a;
+    --warn-soft: #fbeadb;
+    --code-bg: #eef0f6;
+    --font: "Noto Sans JP", system-ui, -apple-system, "Hiragino Sans", "Yu Gothic", Meiryo, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Noto Sans JP", monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14161f; --surface: #1d2030; --fg: #e8eaf4; --muted: #9aa0b8; --line: #323650;
+      --accent: #8d93ff; --accent-fg: #14161f; --accent-soft: #2b2f55;
+      --ok: #6fd6a0; --ok-soft: #1c3a2b; --warn: #f0a566; --warn-soft: #3d2a1a; --code-bg: #262a3f;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #14161f; --surface: #1d2030; --fg: #e8eaf4; --muted: #9aa0b8; --line: #323650;
+    --accent: #8d93ff; --accent-fg: #14161f; --accent-soft: #2b2f55;
+    --ok: #6fd6a0; --ok-soft: #1c3a2b; --warn: #f0a566; --warn-soft: #3d2a1a; --code-bg: #262a3f;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 15px; line-height: 1.7;
+    padding-block: 28px 56px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  main { max-width: 720px; margin: 0 auto; display: grid; gap: 16px; }
+  h1 { font-size: 1.5rem; line-height: 1.35; margin: 0 0 4px; text-wrap: balance; }
+  .lead { margin: 0; color: var(--muted); font-size: 0.9rem; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; min-width: 0; }
+  .step { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; font-size: 1rem; font-weight: 700; }
+  .step b {
+    flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--accent-fg);
+    display: grid; place-items: center; font-size: 0.8rem; font-weight: 700;
+  }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  legend { padding: 0; }
+
+  /* 選択ボタン（ラジオ） */
+  .choices { display: flex; flex-wrap: wrap; gap: 8px; }
+  .choices input { position: absolute; opacity: 0; pointer-events: none; }
+  .choices label {
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px 18px; cursor: pointer; background: var(--surface);
+    font-weight: 500; transition: background 0.12s, border-color 0.12s;
+  }
+  .choices label:hover { border-color: var(--accent); }
+  .choices input:checked + label { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 700; }
+  .choices input:focus-visible + label { outline: 3px solid var(--accent-soft); outline-offset: 2px; box-shadow: 0 0 0 2px var(--accent); }
+  .choices.big label { padding: 12px 28px; font-size: 1.05rem; }
+  .choices.big .sub { display: block; font-size: 0.75rem; font-weight: 400; opacity: 0.85; line-height: 1.4; }
+
+  /* 入力欄 */
+  .field { display: grid; gap: 6px; margin-bottom: 16px; min-width: 0; }
+  .field:last-child { margin-bottom: 0; }
+  .field > label, .field > .lab { font-weight: 700; font-size: 0.92rem; }
+  .tag { font-size: 0.7rem; font-weight: 700; border-radius: 4px; padding: 1px 6px; margin-left: 6px; vertical-align: 1px; }
+  .tag.req { background: var(--warn-soft); color: var(--warn); }
+  .tag.opt { background: var(--code-bg); color: var(--muted); }
+  .hint { margin: 0; font-size: 0.8rem; color: var(--muted); }
+  input[type="text"], input[type="url"], textarea, select {
+    width: 100%; font: inherit; color: var(--fg); background: var(--surface); border: 1px solid var(--line);
+    border-radius: 8px; padding: 9px 11px; min-width: 0;
+  }
+  textarea { min-height: 96px; resize: vertical; }
+  input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px solid var(--accent-soft); border-color: var(--accent); }
+  .when { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .when label { display: grid; gap: 3px; font-size: 0.78rem; color: var(--muted); font-weight: 500; }
+  .when select { padding-inline: 8px; }
+  .resolved { font-size: 0.85rem; margin: 0; }
+  .resolved.ok { color: var(--ok); }
+  .resolved.bad { color: var(--warn); }
+  .count { text-align: right; font-size: 0.78rem; color: var(--muted); }
+  .count.bad { color: var(--warn); font-weight: 700; }
+  .err { margin: 0; font-size: 0.82rem; color: var(--warn); }
+
+  /* 出力 */
+  .missing { margin: 0; padding: 12px 14px; border-radius: 8px; background: var(--warn-soft); color: var(--warn); font-size: 0.9rem; }
+  .missing ul { margin: 4px 0 0; padding-left: 1.2em; }
+  .cmd-name { font-family: var(--mono); font-size: 1.05rem; font-weight: 700; margin: 0 0 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .cmd-name span { background: var(--accent-soft); color: var(--accent); border-radius: 6px; padding: 2px 10px; }
+  .rows { display: grid; gap: 10px; }
+  .row { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr) auto; gap: 8px 12px; align-items: start; padding-bottom: 10px; border-bottom: 1px dashed var(--line); }
+  .row:last-child { border-bottom: 0; padding-bottom: 0; }
+  .row .name { font-family: var(--mono); font-size: 0.85rem; font-weight: 700; padding-top: 7px; }
+  .row .name small { display: block; font-family: var(--font); font-weight: 400; color: var(--muted); font-size: 0.72rem; line-height: 1.3; }
+  .val { background: var(--code-bg); border-radius: 6px; padding: 6px 10px; font-family: var(--mono); font-size: 0.88rem; overflow-wrap: anywhere; white-space: pre-wrap; user-select: all; min-width: 0; }
+  button.copy {
+    font: inherit; font-weight: 700; font-size: 0.82rem; border-radius: 8px; border: 1px solid var(--accent);
+    background: var(--surface); color: var(--accent); padding: 6px 14px; cursor: pointer; white-space: nowrap; min-width: 5.6rem;
+  }
+  button.copy:hover { background: var(--accent-soft); }
+  button.copy:focus-visible { outline: 3px solid var(--accent-soft); outline-offset: 2px; }
+  button.copy.done { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+  button.copy.primary { background: var(--accent); color: var(--accent-fg); }
+  button.copy.primary:hover { filter: brightness(1.08); }
+  button.copy.primary.done { background: var(--ok); color: var(--surface); }
+  .sub-title { font-size: 0.85rem; font-weight: 700; margin: 18px 0 8px; }
+  .whole { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; align-items: start; }
+  .how { margin: 0; padding-left: 1.3em; font-size: 0.88rem; display: grid; gap: 6px; }
+  .how code, .note code { font-family: var(--mono); background: var(--code-bg); border-radius: 4px; padding: 1px 6px; font-size: 0.85em; }
+  .note { margin: 12px 0 0; font-size: 0.82rem; color: var(--muted); }
+
+  @media (max-width: 560px) {
+    .row { grid-template-columns: minmax(0, 1fr) auto; }
+    .row .name { grid-column: 1 / -1; padding-top: 0; }
+    .row .name small { display: inline; margin-left: 6px; }
+    .whole { grid-template-columns: minmax(0, 1fr); }
+    .when { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<main>
+  <header>
+    <h1>Botコマンド作成ツール</h1>
+    <p class="lead">タスク（提出物）やリマインドの指示を、フォームに入れるだけで作れます。できた内容をコピーして、Discordで運営botのコマンドに貼り付けてください。</p>
+  </header>
+
+  <section class="card" aria-labelledby="s1">
+    <h2 class="step" id="s1"><b>1</b>何を作りますか？</h2>
+    <fieldset>
+      <legend class="hint" style="margin-bottom:8px">種類を選んでください</legend>
+      <div class="choices big" id="kindChoices">
+        <input type="radio" name="kind" id="kind-task" value="task" checked><label for="kind-task">タスク<span class="sub">提出物（締め切りあり）</span></label>
+        <input type="radio" name="kind" id="kind-remind" value="remind"><label for="kind-remind">リマインド<span class="sub">日時に連絡を送る</span></label>
+      </div>
+    </fieldset>
+  </section>
+
+  <section class="card" aria-labelledby="s2">
+    <h2 class="step" id="s2"><b>2</b>宛先はどこですか？</h2>
+    <fieldset>
+      <legend class="hint" style="margin-bottom:8px">グループを1つ選んでください</legend>
+      <div class="choices" id="groupChoices"></div>
+    </fieldset>
+  </section>
+
+  <section class="card" aria-labelledby="s3">
+    <h2 class="step" id="s3"><b>3</b>内容を入力</h2>
+
+    <div class="field" id="f-title">
+      <label for="title">題名<span class="tag req">必須</span></label>
+      <input type="text" id="title" autocomplete="off" placeholder="例: 12月の音源提出">
+    </div>
+
+    <div class="field">
+      <span class="lab" id="whenLabel">締め切り<span class="tag req">必須</span></span>
+      <div class="when" role="group" aria-labelledby="whenLabel">
+        <label>月<select id="mo"></select></label>
+        <label>日<select id="da"></select></label>
+        <label>時<select id="ho"></select></label>
+        <label>分<select id="mi"></select></label>
+      </div>
+      <p class="resolved" id="resolved" aria-live="polite"></p>
+    </div>
+
+    <div class="field">
+      <label for="message" id="messageLabel">内容<span class="tag opt" id="messageTag">任意</span></label>
+      <textarea id="message" placeholder="例: 音源はWAVで提出してください。ファイル名は「名前_曲名」でお願いします。"></textarea>
+      <div class="count" id="count" aria-live="polite"></div>
+      <p class="hint" id="newlineHint" hidden>改行は <code>\n</code> に置き換えてコピーされます。botが改行に戻して送ります。</p>
+    </div>
+
+    <div class="field" id="f-link">
+      <label for="link">提出先リンク<span class="tag opt">任意</span></label>
+      <input type="url" id="link" autocomplete="off" placeholder="https://forms.gle/…">
+      <p class="err" id="linkErr" hidden>https:// か http:// で始まるURLを入れてください。</p>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="s4" id="output">
+    <h2 class="step" id="s4"><b>4</b>Discordに貼り付ける</h2>
+    <div id="outBody"></div>
+  </section>
+</main>
+
+<script>
+  // ── 設定 ─────────────────────────────────────────────
+  // 宛先の名前。botに登録してあるグループ名（/group show で確認）と同じにしてください。
+  const GROUPS = ["あくな", "もちょ", "くらう", "ここん", "むが", "全体"];
+  const MAX_MESSAGE = 1000;   // botが受け付ける内容の最大文字数
+  const MINUTES = [0,5,10,15,20,25,30,35,40,45,50,55,59];
+  const WEEK = ["日","月","火","水","木","金","土"];
+
+  const $ = (id) => document.getElementById(id);
+  const state = { kind: "task", group: null };
+
+  // 日本時間の「いま」（botも日本時間で解釈する）
+  function nowJST() { return new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Tokyo" })); }
+
+  // ── 選択肢をつくる ──────────────────────────────────
+  function fillSelect(el, values, fmt) {
+    el.innerHTML = values.map((v) => `<option value="${v}">${fmt ? fmt(v) : v}</option>`).join("");
+  }
+  const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+  fillSelect($("mo"), range(1, 12), (v) => `${v}月`);
+  fillSelect($("da"), range(1, 31), (v) => `${v}日`);
+  fillSelect($("ho"), range(0, 23), (v) => `${v}時`);
+  fillSelect($("mi"), MINUTES, (v) => `${String(v).padStart(2, "0")}分`);
+
+  // 初期値: あした 21:00
+  (function () {
+    const t = nowJST(); t.setDate(t.getDate() + 1);
+    $("mo").value = t.getMonth() + 1; $("da").value = t.getDate(); $("ho").value = 21; $("mi").value = 0;
+  })();
+
+  $("groupChoices").innerHTML = GROUPS.map((g, i) =>
+    `<input type="radio" name="group" id="g${i}" value="${g}"><label for="g${i}">${g}</label>`).join("");
+
+  // ── 日時の読み取り（botと同じ: 年を省略して過ぎていたら来年） ──
+  function readWhen() {
+    const mo = +$("mo").value, da = +$("da").value, ho = +$("ho").value, mi = +$("mi").value;
+    const now = nowJST();
+    let y = now.getFullYear();
+    const make = (yy) => new Date(yy, mo - 1, da, ho, mi);
+    let d = make(y);
+    if (d.getMonth() !== mo - 1 || d.getDate() !== da) return { ok: false, text: `${mo}月${da}日は存在しない日付です。` };
+    if (d < now) { y += 1; d = make(y); if (d.getMonth() !== mo - 1 || d.getDate() !== da) return { ok: false, text: `${mo}月${da}日は来年には存在しない日付です。` }; }
+    const text = `${mo}/${da} ${ho}:${String(mi).padStart(2, "0")}`;
+    const label = `${y}年${mo}月${da}日（${WEEK[d.getDay()]}）${ho}:${String(mi).padStart(2, "0")}`;
+    return { ok: true, text, label, nextYear: y !== now.getFullYear() };
+  }
+
+  // ── 内容（改行を \n に） ────────────────────────────
+  function readMessage() {
+    const raw = $("message").value.trim();
+    const hasNewline = /\r?\n/.test(raw);
+    const text = raw.replace(/\r?\n/g, "\\n");
+    // botは「\n」を改行1文字に戻して数えるので、戻した後の長さで見る
+    const len = raw.replace(/\r\n/g, "\n").length;
+    return { raw, text, hasNewline, len };
+  }
+
+  function readLink() {
+    const v = $("link").value.trim().replace(/^<|>$/g, "");
+    if (!v) return { value: "", ok: true };
+    return { value: v, ok: /^https?:\/\/[^\s<>]+$/.test(v) && v.length <= 500 };
+  }
+
+  // ── コピー ───────────────────────────────────────────
+  async function copyText(text, btn) {
+    const label = btn.dataset.label;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (e) {
+      const box = btn.closest(".row, .whole")?.querySelector(".val");
+      if (box) { const r = document.createRange(); r.selectNodeContents(box); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+      btn.textContent = "選択しました（Ctrl+C）";
+      setTimeout(() => (btn.textContent = label), 2200);
+      return;
+    }
+    btn.classList.add("done"); btn.textContent = "コピーしました";
+    setTimeout(() => { btn.classList.remove("done"); btn.textContent = label; }, 1600);
+  }
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  // ── 画面の更新 ───────────────────────────────────────
+  function render() {
+    const isTask = state.kind === "task";
+    $("f-title").hidden = !isTask;
+    $("f-link").hidden = !isTask;
+    $("whenLabel").firstChild.textContent = isTask ? "締め切り" : "送信日時";
+    $("messageLabel").firstChild.textContent = "内容";
+    const tag = $("messageTag");
+    tag.textContent = isTask ? "任意" : "必須";
+    tag.className = "tag " + (isTask ? "opt" : "req");
+
+    const when = readWhen();
+    const r = $("resolved");
+    r.className = "resolved " + (when.ok ? "ok" : "bad");
+    r.textContent = when.ok
+      ? `${isTask ? "締め切り" : "送信日時"}: ${when.label}${when.nextYear ? "（来年の日付として扱われます）" : ""}`
+      : when.text;
+
+    const msg = readMessage();
+    const count = $("count");
+    count.textContent = msg.raw ? `${msg.len} / ${MAX_MESSAGE}文字` : "";
+    count.className = "count" + (msg.len > MAX_MESSAGE ? " bad" : "");
+    $("newlineHint").hidden = !msg.hasNewline;
+
+    const link = readLink();
+    $("linkErr").hidden = link.ok || !isTask;
+
+    // 足りないもの
+    const missing = [];
+    const title = $("title").value.trim();
+    if (!state.group) missing.push("宛先（手順2）を選んでください");
+    if (isTask && !title) missing.push("題名を入力してください");
+    if (!when.ok) missing.push(`${isTask ? "締め切り" : "送信日時"}を正しい日付にしてください`);
+    if (!isTask && !msg.raw) missing.push("内容を入力してください");
+    if (msg.len > MAX_MESSAGE) missing.push(`内容を${MAX_MESSAGE}文字以内にしてください（いま${msg.len}文字）`);
+    if (isTask && !link.ok) missing.push("提出先リンクを正しいURLにしてください");
+
+    const out = $("outBody");
+    if (missing.length) {
+      out.innerHTML = `<div class="missing">コピーできるようになるまで、あと少しです。<ul>${missing.map((m) => `<li>${esc(m)}</li>`).join("")}</ul></div>`;
+      return;
+    }
+
+    const cmd = isTask ? "/task create" : "/remind add";
+    const fields = isTask
+      ? [
+          { key: "title", jp: "題名", value: title, need: true },
+          { key: "deadline", jp: "締め切り", value: when.text, need: true },
+          { key: "group", jp: "宛先", value: state.group, need: true },
+          msg.raw && { key: "message", jp: "内容", value: msg.text, need: false },
+          link.value && { key: "link", jp: "提出先リンク", value: link.value, need: false },
+        ]
+      : [
+          { key: "when", jp: "送信日時", value: when.text, need: true },
+          { key: "message", jp: "内容", value: msg.text, need: true },
+          { key: "group", jp: "宛先", value: state.group, need: true },
+        ];
+    const list = fields.filter(Boolean);
+    const whole = `${cmd} ` + list.map((f) => `${f.key}:${f.value}`).join(" ");
+
+    out.innerHTML = `
+      <p class="cmd-name"><span>${cmd}</span> の入力内容</p>
+      <div class="rows">
+        ${list.map((f, i) => `
+          <div class="row">
+            <div class="name">${f.key}<small>${f.jp}${f.need ? "" : "（任意の項目）"}</small></div>
+            <div class="val">${esc(f.value)}</div>
+            <button type="button" class="copy" data-label="コピー" data-i="${i}">コピー</button>
+          </div>`).join("")}
+      </div>
+
+      <h3 class="sub-title">Discordでの入れ方</h3>
+      <ol class="how">
+        <li>メッセージ欄に <code>${cmd}</code> と入力し、候補が出たら選びます。</li>
+        <li>項目名（<code>${list.map((f) => f.key).join("</code>、<code>")}</code>）の入力欄が出るので、上の「コピー」で貼り付けます。<code>Tab</code> キーで次の欄へ進めます。</li>
+        <li>最後に <code>Enter</code> で送信します。botの返信で、宛先と日時を確認してください。</li>
+      </ol>
+
+      <h3 class="sub-title">1行にまとめたもの</h3>
+      <div class="whole">
+        <div class="val" id="wholeVal">${esc(whole)}</div>
+        <button type="button" class="copy primary" data-label="全部コピー" id="copyWhole">全部コピー</button>
+      </div>
+      <p class="note">1行をそのまま貼り付けても、項目ごとに分かれて入らないことがあります。その場合は、上の項目ごとのコピーを使ってください。</p>`;
+
+    out.querySelectorAll(".row .copy").forEach((b) => b.addEventListener("click", () => copyText(list[+b.dataset.i].value, b)));
+    $("copyWhole").addEventListener("click", (e) => copyText(whole, e.currentTarget));
+  }
+
+  document.querySelectorAll('input[name="kind"]').forEach((el) =>
+    el.addEventListener("change", () => { state.kind = el.value; render(); }));
+  document.querySelectorAll('input[name="group"]').forEach((el) =>
+    el.addEventListener("change", () => { state.group = el.value; render(); }));
+  ["title", "message", "link", "mo", "da", "ho", "mi"].forEach((id) => {
+    $(id).addEventListener("input", render); $(id).addEventListener("change", render);
+  });
+  render();
+</script>
+
+</body></html>
